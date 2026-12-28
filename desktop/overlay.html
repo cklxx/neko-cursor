@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+    canvas { display: block; width: 240px; height: 240px; }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="480" height="480"></canvas>
+  <script src="../web/js/rig.js"></script>
+  <script src="../web/js/animations.js"></script>
+  <script src="../web/js/renderer.js"></script>
+  <script src="../web/js/audio.js"></script>
+  <script>
+    const { ipcRenderer } = require("electron");
+    const { PET_BY_ID, clamp } = window.NekoRig;
+    const { PetBrain } = window.NekoAnim;
+    const { drawPet } = window.NekoRenderer;
+    const audio = new window.NekoAudio();
+
+    const cv = document.getElementById("c");
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+
+    let petId = "black";
+    let scale = 1.0;
+    let customAvatar = null;
+
+    const brain = new PetBrain({
+      x: 500, y: 400,
+      onSound: (kind, arg) => {
+        const pitch = (PET_BY_ID[petId] || PET_BY_ID.black).pitch;
+        if (kind === "meow") audio.playMeow(pitch);
+        else if (kind === "purr") audio.playPurr();
+        else if (kind === "swat") audio.playSwat(arg);
+        else if (kind === "pounce") audio.playPounce();
+        else if (kind === "dizzy") audio.playDizzy();
+        else if (kind === "roll") audio.playRoll();
+        else if (kind === "chirp") audio.playChirp(pitch);
+      },
+    });
+
+    ipcRenderer.on("cursor", (_, pt) => {
+      brain.setTarget(pt.x, pt.y);
+    });
+
+    ipcRenderer.on("config", (_, cfg) => {
+      if (cfg.petId) petId = cfg.petId;
+      if (cfg.scale) scale = cfg.scale;
+      if (typeof cfg.sound === "boolean") audio.enabled = cfg.sound;
+      if (cfg.avatarPath) {
+        const img = new Image();
+        img.onload = () => { customAvatar = img; };
+        img.src = "file://" + cfg.avatarPath;
+      }
+      if (cfg.trigger) brain.trigger(cfg.trigger);
+    });
+
+    let last = performance.now();
+    function frame(now) {
+      const dt = clamp((now - last) / 1000, 0.001, 0.05);
+      last = now;
+      const pose = brain.update(dt);
+      ctx.clearRect(0, 0, 240, 240);
+      drawPet(ctx, pose, petId, 120, 166, 0.85 * scale, { customAvatar });
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
